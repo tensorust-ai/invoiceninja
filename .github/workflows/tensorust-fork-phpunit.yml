@@ -1,17 +1,15 @@
+# Fork-only: upstream's phpunit job setup (services, PHP matrix, composer, migrate and seed) for a branch of
+# this fork, running the payment-driver test suites with fail-fast off. Upstream v5-develop's sharded run
+# currently fails on unrelated tests (for example AnalyticsTestDataVerificationTest), and its fail-fast matrix
+# cancels the other shards, so a branch's own tests never run there.
 on:
-  push:
-    branches:
-      - v5-develop
-      - v5-stable
-  pull_request:
-    branches:
-      - v5-develop
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to test
+        required: true
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-  
-name: phpunit
+name: tensorust-fork-phpunit
 jobs:
   run:
     runs-on: ${{ matrix.operating-system }}
@@ -19,12 +17,11 @@ jobs:
       contents: read
       
     strategy:
+      fail-fast: false
       matrix:
         operating-system: ['ubuntu-26.04']
         php-versions: ['8.3','8.4','8.5']
         phpunit-versions: ['latest']
-        ci_node_total: [ 8 ]
-        ci_node_index: [ 0, 1, 2, 3, 4, 5, 6, 7]
         dependency-version: [prefer-stable]
 
     env:
@@ -85,6 +82,7 @@ jobs:
 
     - uses: actions/checkout@v7
       with:
+        ref: ${{ inputs.ref }}
         fetch-depth: 1
 
     - name: Copy .env
@@ -131,73 +129,13 @@ jobs:
       run: |
         php artisan migrate && php artisan db:seed
   
-    - name: Restore test timings
-      uses: actions/cache/restore@v6
-      with:
-        path: tests/_output/ci-timings
-        key: ci-timings-${{ github.run_id }}
-        restore-keys: |
-          ci-timings-
-
-    - name: Cache Snappdf Chromium
-      uses: actions/cache@v6
-      with:
-        path: vendor/beganovich/snappdf/versions
-        key: snappdf-chromium-v1-${{ runner.os }}
-
-    - name: Run Testsuite
+    - name: Payment driver tests
       run: |
-        cat .env
-        vendor/bin/snappdf download
-        tests/ci
-      # Snappdf is for tests that opt into PDF_GENERATOR_REAL (see UsesRealPdfGeneration).
+        vendor/bin/phpunit --testdox tests/Feature/PaymentDrivers/TensorustPay
+        vendor/bin/phpunit --testdox tests/Unit/PaymentDrivers
+        vendor/bin/phpunit --testdox tests/Feature/PaymentDrivers
       env:
         PHP_CS_FIXER_IGNORE_ENV: true
-        CI_NODE_TOTAL: ${{ matrix.ci_node_total }}
-        CI_NODE_INDEX: ${{ matrix.ci_node_index }}
-        # Job env wins over phpunit.xml; match .env.testing so tests do not require Redis.
         QUEUE_CONNECTION: sync
         CACHE_DRIVER: array
         SESSION_DRIVER: array
-
-    - name: Upload JUnit timings
-      if: always()
-      uses: actions/upload-artifact@v6
-      with:
-        name: junit-${{ matrix.php-versions }}-${{ matrix.ci_node_index }}
-        path: tests/_output/junit.xml
-        if-no-files-found: ignore
-        retention-days: 1
-
-  timings:
-    name: update test timings
-    needs: run
-    if: github.event_name == 'push' && github.ref == 'refs/heads/v5-develop' && needs.run.result == 'success'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        fetch-depth: 1
-
-    - name: Setup PHP
-      uses: shivammathur/setup-php@v2
-      with:
-        php-version: '8.4'
-
-    - name: Download JUnit timings
-      uses: actions/download-artifact@v6
-      with:
-        pattern: junit-*
-        path: junit
-
-    - name: Merge timings
-      run: tests/ci-merge-timings junit tests/_output/ci-timings/timings.json
-
-    - name: Save test timings
-      uses: actions/cache/save@v6
-      with:
-        path: tests/_output/ci-timings
-        key: ci-timings-${{ github.run_id }}
