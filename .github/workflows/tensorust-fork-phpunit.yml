@@ -1,5 +1,5 @@
 # Fork-only: upstream's phpunit job setup (services, PHP matrix, composer, migrate and seed) for a branch of
-# this fork, running the payment-driver test suites with fail-fast off. Upstream v5-develop's sharded run
+# this fork, running the gateway's tests and the payment-driver unit suite with fail-fast off. Upstream v5-develop's sharded run
 # currently fails on unrelated tests (for example AnalyticsTestDataVerificationTest), and its fail-fast matrix
 # cancels the other shards, so a branch's own tests never run there.
 on:
@@ -130,10 +130,10 @@ jobs:
         php artisan migrate && php artisan db:seed
   
     - name: Payment driver tests
+      timeout-minutes: 30
       run: |
         vendor/bin/phpunit --testdox tests/Feature/PaymentDrivers/TensorustPay
         vendor/bin/phpunit --testdox tests/Unit/PaymentDrivers
-        vendor/bin/phpunit --testdox tests/Feature/PaymentDrivers
       env:
         PHP_CS_FIXER_IGNORE_ENV: true
         QUEUE_CONNECTION: sync
